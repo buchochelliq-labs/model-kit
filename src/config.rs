@@ -218,7 +218,7 @@ fn normalize_optional(value: Option<String>) -> Option<String> {
     value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
-/// The provider mode a config entry selects (CLI/env override first, as in `_build_single_provider`).
+/// The first provider to use. A fallback does not ask this: it keeps the name in its settings.
 fn selected_mode(product: &Product, config: &ProviderConfig, mode: Option<&str>) -> String {
     mode.map(str::to_owned)
         .filter(|m| !m.is_empty())
@@ -240,7 +240,8 @@ impl std::fmt::Display for UnknownProvider {
 impl std::error::Error for UnknownProvider {}
 
 /// The provider that `mode`, the product's `MODEL_PROVIDER` setting or `config` names, in that
-/// order, followed by the fallbacks in `config`.
+/// order, followed by the fallbacks in `config`. Only the first provider takes its name from `mode`
+/// or the setting.
 pub fn build_provider(
     product: &'static Product,
     config: &ProviderConfig,
@@ -257,18 +258,16 @@ pub fn build_provider_with(
     mode: Option<&str>,
     suggest_model: Option<&str>,
 ) -> Result<Box<dyn Provider>, UnknownProvider> {
-    let primary = build_wrapped(product, config, mode, suggest_model)?;
+    let first = selected_mode(product, config, mode);
+    let primary = build_wrapped(product, config, &first, suggest_model)?;
     if config.fallbacks.is_empty() {
         return Ok(primary);
     }
     let mut providers = vec![primary];
     for raw in &config.fallbacks {
-        providers.push(build_wrapped(
-            product,
-            &config.fallback(raw),
-            None,
-            suggest_model,
-        )?);
+        let fallback = config.fallback(raw);
+        let name = fallback.name.to_lowercase();
+        providers.push(build_wrapped(product, &fallback, &name, suggest_model)?);
     }
     Ok(Box::new(FallbackProvider { providers }))
 }
@@ -276,18 +275,17 @@ pub fn build_provider_with(
 fn build_wrapped(
     product: &'static Product,
     config: &ProviderConfig,
-    mode: Option<&str>,
+    name: &str,
     suggest_override: Option<&str>,
 ) -> Result<Box<dyn Provider>, UnknownProvider> {
-    let name = selected_mode(product, config, mode);
-    let provider = build_single(product, config, mode, suggest_override)?;
-    Ok((product.wrap)(&name, provider))
+    let provider = build_single(product, config, name, suggest_override)?;
+    Ok((product.wrap)(name, provider))
 }
 
 fn build_single(
     product: &'static Product,
     config: &ProviderConfig,
-    mode: Option<&str>,
+    name: &str,
     suggest_override: Option<&str>,
 ) -> Result<Box<dyn Provider>, UnknownProvider> {
     let override_or = |env: Option<String>, configured: &Option<String>| match suggest_override {
@@ -297,9 +295,8 @@ fn build_single(
             None => normalize_optional(configured.clone()),
         },
     };
-    let mode = selected_mode(product, config, mode);
     let named = |names: &[&str]| names.contains(&config.name.to_lowercase().as_str());
-    let provider: Box<dyn Provider> = match mode.as_str() {
+    let provider: Box<dyn Provider> = match name {
         "plugin" | "external-plugin" | "model-plugin" => {
             let command = match product.env("PLUGIN_COMMAND") {
                 Some(raw) if !raw.trim().is_empty() => shlex::split(&raw).unwrap_or_default(),

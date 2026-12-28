@@ -288,6 +288,70 @@ fn command_line_agents_say_how_many_tokens_they_used() {
     assert_eq!(answer.metadata.get("prompt_tokens"), None);
 }
 
+/// The settings file of a product whose first provider is down and has one fallback.
+#[cfg(unix)]
+fn with_fallback(main: Value, fallback: Value) -> ProviderConfig {
+    let mut provider = json!({
+        "endpoint": "http://127.0.0.1:9/api/chat", "model": "m1", "fallbacks": [fallback]
+    });
+    provider
+        .as_object_mut()
+        .unwrap()
+        .extend(main.as_object().unwrap().clone());
+    ProviderConfig::from_raw(&json!({ "provider": provider }))
+}
+
+/// The models that were tried, in order.
+#[cfg(unix)]
+fn tried(config: &ProviderConfig, mode: Option<&str>) -> Vec<String> {
+    let answer = build_provider(&SORTER, config, mode)
+        .unwrap()
+        .summarize(&request());
+    let tries = answer.metadata["fallback_attempts"].as_array().unwrap();
+    tries
+        .iter()
+        .map(|t| t["model"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_provider_setting_changes_only_the_first_provider() {
+    let _alone = alone();
+    let (setting, claude) = (
+        "LETTER_SORTER_MODEL_PROVIDER",
+        "LETTER_SORTER_CLAUDE_COMMAND",
+    );
+    let path = agent("fallback", r#"{"result":"formal"}"#, "", 0);
+    std::env::set_var(claude, &path);
+    let named = with_fallback(json!({"name": "litellm"}), json!({"name": "claude-code"}));
+    let unnamed = with_fallback(json!({"name": "claude-code"}), json!({"model": "m2"}));
+    let nameless = with_fallback(json!({}), json!({"model": "m2"}));
+
+    std::env::set_var(setting, "ollama");
+    let answer = build_provider(&SORTER, &named, None)
+        .unwrap()
+        .summarize(&request());
+    let by_setting = [&named, &unnamed].map(|config| tried(config, None));
+    std::env::set_var(setting, "litellm");
+    let default = tried(&nameless, None);
+    // A name that the program gives comes before the setting, and changes only the first too.
+    let by_program = tried(&named, Some("ollama"));
+    std::env::remove_var(setting);
+    std::env::remove_var(claude);
+    std::fs::remove_file(path).unwrap();
+
+    assert_eq!(answer.content, "formal");
+    assert_eq!(answer.metadata["fallback_selected_index"], 2);
+    assert_eq!(by_setting[0], ["ollama:m1", "claude-code:m1"]);
+    // With no name of its own, it is the main provider of the settings file.
+    assert_eq!(by_setting[1], ["ollama:m1", "claude-code:m2"]);
+    // And with no name there either, it is the usual provider. LiteLLM does not take the model that
+    // the settings file gives for another provider.
+    assert_eq!(default, ["litellm:ollama/gemma4:latest", "ollama:m2"]);
+    assert_eq!(by_program, ["ollama:m1", "claude-code:m1"]);
+}
+
 /// Writes each argument that it was given on a line of its own, and answers.
 #[cfg(unix)]
 fn listener(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
