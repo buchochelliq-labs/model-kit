@@ -114,9 +114,15 @@ impl CliAgentProvider {
         } else {
             (self.product.agent_output)(task)
         };
+        let system = (self.product.system_prompt)(task);
+        let system = if system.trim().is_empty() {
+            String::new()
+        } else {
+            format!("System prompt:\n{system}\n\n")
+        };
         format!(
             "You are {} running through {}. Use only the supplied prompt and evidence. \
-             Do not edit files or run tools.\n{output}\n\n\
+             Do not edit files or run tools.\n{output}\n\n{system}\
              Task: {task}\n\
              Prompt:\n{}\n\n\
              Evidence JSON:\n{}",

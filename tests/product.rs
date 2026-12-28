@@ -225,9 +225,21 @@ fn the_crate_has_no_product_wording() {
 /// Asks a command-line agent, and removes it.
 #[cfg(unix)]
 fn ask(provider: &str, variable: &str, path: &std::path::Path) -> ProviderResponse {
+    ask_as(&SORTER, provider, variable, path, &request())
+}
+
+/// The same for any product and request.
+#[cfg(unix)]
+fn ask_as(
+    product: &'static Product,
+    provider: &str,
+    variable: &str,
+    path: &std::path::Path,
+    request: &ProviderRequest,
+) -> ProviderResponse {
     std::env::set_var(variable, path);
-    let provider = build_provider(&SORTER, &config(provider, String::new()), None);
-    let answer = provider.unwrap().summarize(&request());
+    let provider = build_provider(product, &config(provider, String::new()), None);
+    let answer = provider.unwrap().summarize(request);
     std::env::remove_var(variable);
     std::fs::remove_file(path).unwrap();
     answer
@@ -363,6 +375,68 @@ fn listener(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     );
     std::fs::write(&path, script).unwrap();
     (path, heard)
+}
+
+/// The text that each of the two commands is sent: Claude Code as its last argument, and Codex on
+/// standard input.
+#[cfg(unix)]
+fn texts_sent(product: &'static Product, request: &ProviderRequest) -> [String; 2] {
+    [
+        (
+            "claude-code",
+            "LETTER_SORTER_CLAUDE_COMMAND",
+            r#"for a in "$@"; do :; done; printf '%s' "$a""#,
+        ),
+        ("codex-cli", "LETTER_SORTER_CODEX_COMMAND", "cat"),
+    ]
+    .map(|(provider, variable, print)| {
+        let path = agent("texts", "", "", 0);
+        let sent = path.with_extension("sent");
+        let script = format!("#!/bin/sh\n{{ {print}; }} > '{}'\n", sent.display());
+        std::fs::write(&path, script).unwrap();
+        ask_as(product, provider, variable, &path, request);
+        let text = std::fs::read_to_string(&sent).unwrap();
+        std::fs::remove_file(sent).unwrap();
+        text
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn command_line_agents_get_the_products_system_prompt() {
+    let _alone = alone();
+    static BY_TASK: Product = Product {
+        tasks: &["sort"],
+        system_prompt: |task| match task {
+            "sort" => "You sort letters.\nNever open them.",
+            _ => "You do something else.",
+        },
+        agent_output: |_| "Answer with one word.",
+        ..Product::new("Sorter", "letter-sorter")
+    };
+    static SILENT: Product = Product {
+        system_prompt: |_| " \n",
+        tasks: &["sort"],
+        agent_output: |_| "Answer with one word.",
+        ..Product::new("Sorter", "letter-sorter")
+    };
+    let text = |agent: &str, system: &str| {
+        format!(
+            "You are Sorter running through {agent}. Use only the supplied prompt and evidence. \
+             Do not edit files or run tools.\nAnswer with one word.\n\n{system}Task: sort\n\
+             Prompt:\nDear Sir or Madam\n\nEvidence JSON:\n{{\"letters\": 1}}"
+        )
+    };
+    let system = "System prompt:\nYou sort letters.\nNever open them.\n\n";
+    assert_eq!(
+        texts_sent(&BY_TASK, &request()),
+        [text("Claude Code", system), text("Codex CLI", system)]
+    );
+    // With nothing to say, nothing is added.
+    assert_eq!(
+        texts_sent(&SILENT, &request()),
+        [text("Claude Code", ""), text("Codex CLI", "")]
+    );
 }
 
 #[cfg(unix)]

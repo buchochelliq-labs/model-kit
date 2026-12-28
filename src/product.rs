@@ -10,7 +10,7 @@ pub struct Product {
     /// Tasks that keep their own name in prompts and logs. Any other task given to
     /// [`Provider::summarize`] is called `summarize`.
     pub tasks: &'static [&'static str],
-    /// The system prompt for a task.
+    /// The system prompt for a task. A coding agent gets it as part of the text that it is sent.
     pub system_prompt: fn(task: &str) -> &'static str,
     /// Tells a coding agent what to answer with. Not used for a request that has a schema.
     pub agent_output: fn(task: &str) -> &'static str,
