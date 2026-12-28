@@ -441,6 +441,43 @@ fn command_line_agents_get_the_products_system_prompt() {
 
 #[cfg(unix)]
 #[test]
+fn command_line_agents_get_the_schema_of_the_answer() {
+    let _alone = alone();
+    let sent = |response_format: Value| {
+        texts_sent(
+            &SORTER,
+            &ProviderRequest {
+                response_format,
+                ..request()
+            },
+        )
+    };
+    let after = "Do not include Markdown fences or commentary.\n\n";
+    let schema = json!({
+        "type": "object",
+        "required": ["tone"],
+        "properties": {"tone": {"type": "string", "description": "formal or not, as in “Dear”"}},
+    });
+    for text in sent(schema.clone()) {
+        let start =
+            format!("Return only JSON matching the requested schema. {after}JSON schema:\n");
+        let (_, rest) = text.split_once(&start).unwrap_or_else(|| panic!("{text}"));
+        let (given, rest) = rest.split_once("\n\n").unwrap();
+        assert_eq!(serde_json::from_str::<Value>(given).unwrap(), schema);
+        assert!(given.contains("“Dear”"), "{given}");
+        assert!(rest.starts_with("System prompt:\n"), "{rest}");
+    }
+    // There is no schema to match in any of these.
+    for word in [json!("json"), json!(""), json!({})] {
+        for text in sent(word.clone()) {
+            assert!(text.contains(&format!("\nReturn only JSON. {after}System")));
+            assert!(!text.contains("schema"), "{word}: {text}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn claude_code_gets_no_tools_and_no_mcp_servers() {
     let _alone = alone();
     let claude = "LETTER_SORTER_CLAUDE_COMMAND";

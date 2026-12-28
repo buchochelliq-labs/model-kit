@@ -109,10 +109,22 @@ impl CliAgentProvider {
     }
 
     fn prompt(&self, task: &str, request: &ProviderRequest) -> String {
-        let output = if !request.response_format.is_null() {
-            "Return only JSON matching the requested schema. Do not include Markdown fences or commentary."
-        } else {
-            (self.product.agent_output)(task)
+        const BARE: &str = "Do not include Markdown fences or commentary.";
+        let output = match &request.response_format {
+            Value::Null => (self.product.agent_output)(task).to_owned(),
+            Value::Object(schema) if !schema.is_empty() => {
+                let as_given = pyjson::Options {
+                    sort_keys: false,
+                    ensure_ascii: false,
+                    compact: false,
+                };
+                format!(
+                    "Return only JSON matching the requested schema. {BARE}\n\nJSON schema:\n{}",
+                    pyjson::dumps(&request.response_format, as_given)
+                )
+            }
+            // A word such as `json`, which is no schema.
+            _ => format!("Return only JSON. {BARE}"),
         };
         let system = (self.product.system_prompt)(task);
         let system = if system.trim().is_empty() {

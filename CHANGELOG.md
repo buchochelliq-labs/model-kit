@@ -10,3 +10,7 @@
 - The Claude Code and Codex providers send the product's system prompt, as the others do. The text
   that they send has changed for a product that has one
   ([#7](https://github.com/buchochelliq-labs/model-kit/issues/7)).
+- The Claude Code and Codex providers send the JSON schema in a request's `response_format`. Before,
+  they asked for JSON that matches it and never showed it. For a plain word such as `json`, they now
+  ask only for JSON. The text that they send has changed for both
+  ([#8](https://github.com/buchochelliq-labs/model-kit/issues/8)).
