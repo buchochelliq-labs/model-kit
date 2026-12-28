@@ -1,11 +1,12 @@
 [package]
 name = "model-kit"
-version.workspace = true
+version = "0.1.0"
 description = "Calls local and remote models, with privacy modes and an audit record"
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-publish.workspace = true
+edition = "2021"
+rust-version = "1.90"
+license = "Apache-2.0"
+repository = "https://github.com/buchochelliq-labs/model-kit"
+publish = false
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
